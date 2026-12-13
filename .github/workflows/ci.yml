@@ -1,10 +1,10 @@
-name: Continuous Integration
+name: CI
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ main, lab3 ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ main, lab3 ]
 
 jobs:
   lint-and-build:
@@ -17,18 +17,15 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
-      - name: Install linter
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff
+          pip install -r requirements.txt
 
-      - name: Run Static Code Analysis (Linter)
+      - name: Run Ruff linter
         run: ruff check .
 
-      - name: Build Docker Image
-        run: docker build -t expense-app:latest .
-
-      - name: Validate Docker Compose Configuration
-        run: docker compose config
+      - name: Verify Docker Compose build
+        run: docker compose build
