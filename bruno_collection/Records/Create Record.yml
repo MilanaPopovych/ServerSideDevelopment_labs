@@ -10,8 +10,8 @@ http:
     type: json
     data: |-
       {
-        "user_id": "{{userId}}",
-        "category_id": "{{categoryId}}",
+        "user_id": "1",
+        "category_id": "1",
         "amount": 250.50
       }
   auth: inherit

@@ -2,19 +2,17 @@ name: Local
 variables:
   - name: baseUrl
     value: http://localhost:5000
-    description: ""
   - name: userId
     value:
       type: number
       data: "1"
-    description: ""
   - name: categoryId
     value:
       type: number
       data: "1"
-    description: ""
   - name: recordId
     value:
       type: number
       data: "1"
-    description: ""
+  - secret: true
+    name: token

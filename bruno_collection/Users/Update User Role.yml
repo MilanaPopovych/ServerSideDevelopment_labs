@@ -1,14 +1,17 @@
 info:
-  name: Create User
+  name: Update User Role
   type: http
-  seq: 1
+  seq: 4
 
 http:
-  method: POST
-  url: "{{baseUrl}}/user"
+  method: PATCH
+  url: "{{baseUrl}}/user/2/role"
   body:
     type: json
-    data: '{"name": "Артем"}'
+    data: |-
+      {
+        "role": "auditor"
+      }
   auth: inherit
 
 settings:
