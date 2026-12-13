@@ -8,7 +8,11 @@ http:
   url: "{{baseUrl}}/category"
   body:
     type: json
-    data: '{"name": "Продукти"}'
+    data: |-
+      {
+        "name": "Gaming",
+        "user_id": 1
+      }
   auth: inherit
 
 settings:

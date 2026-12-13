@@ -8,7 +8,7 @@ http:
   url: "{{baseUrl}}/user"
   body:
     type: json
-    data: '{"name": "Іван Петренко"}'
+    data: '{"name": "Артем"}'
   auth: inherit
 
 settings:

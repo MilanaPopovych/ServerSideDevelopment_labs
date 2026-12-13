@@ -1,14 +1,20 @@
 name: Local
 variables:
   - name: baseUrl
-    value: http://localhost:8080
+    value: http://localhost:5000
     description: ""
   - name: userId
-    value: ""
+    value:
+      type: number
+      data: "1"
     description: ""
   - name: categoryId
-    value: ""
+    value:
+      type: number
+      data: "1"
     description: ""
   - name: recordId
-    value: ""
+    value:
+      type: number
+      data: "1"
     description: ""
