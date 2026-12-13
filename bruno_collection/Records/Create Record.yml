@@ -1,0 +1,24 @@
+info:
+  name: Create Record
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/record"
+  body:
+    type: json
+    data: |-
+      {
+        "user_id": "{{userId}}",
+        "category_id": "{{categoryId}}",
+        "amount": 250.50
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
