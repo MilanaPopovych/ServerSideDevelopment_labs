@@ -2,13 +2,33 @@ name: CI
 
 on:
   push:
-    branches: [ main, lab3 ]
+    branches: [ main, lab4 ]
   pull_request:
-    branches: [ main, lab3 ]
+    branches: [ main, lab4 ]
 
 jobs:
-  lint-and-build:
+  lint-test-and-build:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_db
+      JWT_SECRET_KEY: test-ci-secret-key
+      FLASK_APP: app
 
     steps:
       - name: Checkout repository
@@ -27,5 +47,13 @@ jobs:
       - name: Run Ruff linter
         run: ruff check .
 
+      - name: Run database migrations
+        run: flask db upgrade
+
+      - name: Run Pytest Suite
+        run: pytest --maxfail=1 --disable-warnings -v
+
       - name: Verify Docker Compose build
-        run: docker compose build
+        run: |
+          touch .env
+          docker compose build
