@@ -1,17 +1,31 @@
+import logging
 import os
 
 from dotenv import load_dotenv
 from flask import Flask
+from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.instrumentation.grpc import GrpcInstrumentorClient
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 
-from app import models  # noqa: F401 — потрібно, щоб Alembic бачив моделі при генерації міграцій
+from app import models  # noqa: F401
 from app.extensions import db, jwt, migrate
+from app.telemetry import init_telemetry
 from app.views import api_bp
 
 from .rpc import rpc_bp
 
+_telemetry_initialized = False
+
 
 def create_app():
+    global _telemetry_initialized
     load_dotenv()
+
+    service_name = os.getenv("OTEL_SERVICE_NAME", "expense-service")
+    if not _telemetry_initialized:
+        init_telemetry(service_name)
+        GrpcInstrumentorClient().instrument()
+        _telemetry_initialized = True
 
     app = Flask(__name__)
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
@@ -24,16 +38,23 @@ def create_app():
     migrate.init_app(app, db)
     jwt.init_app(app)
 
+    FlaskInstrumentor().instrument_app(app)
+    with app.app_context():
+        SQLAlchemyInstrumentor().instrument(engine=db.engine)
+
     @jwt.unauthorized_loader
     def missing_token_callback(error_string):
+        logging.warning("Unauthorized access attempt: %s", error_string)  # noqa: LOG015
         return {"error": "unauthorized", "message": error_string}, 401
 
     @jwt.invalid_token_loader
     def invalid_token_callback(error_string):
+        logging.warning("Invalid JWT token: %s", error_string)  # noqa: LOG015
         return {"error": "unauthorized", "message": error_string}, 401
 
     @jwt.expired_token_loader
     def expired_token_callback(jwt_header, jwt_payload):
+        logging.warning("Expired JWT token")  # noqa: LOG015
         return {"error": "token_expired", "message": "Token has expired"}, 401
 
     app.register_blueprint(api_bp)

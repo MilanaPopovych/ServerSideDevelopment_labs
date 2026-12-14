@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .auth import get_current_auth, roles_required
 from .extensions import db
 from .grpc_client import validate_user_via_grpc
+from .metrics import expense_amount_histogram, expenses_created_counter
 from .models import CategoryModel, RecordModel
 from .schemas import (
     CategoryQuerySchema,
@@ -18,6 +20,8 @@ from .schemas import (
     RecordFilterQuerySchema,
     RecordSchema,
 )
+
+logger = logging.getLogger(__name__)
 
 api_bp = Blueprint("api", __name__)
 
@@ -286,6 +290,32 @@ def create_record():
     )
     db.session.add(new_record)
     db.session.commit()
+    db.session.add(new_record)
+    db.session.commit()
+
+    expenses_created_counter.add(1, {"category_name": category.name})
+    expense_amount_histogram.record(float(new_record.amount), {"category_name": category.name})
+    logger.info(
+        "Created expense record id=%s for user_id=%s category=%s amount=%s",
+        new_record.id,
+        target_user_id,
+        category.name,
+        new_record.amount,
+    )
+
+    return jsonify(record_schema.dump(new_record)), 201
+
+    # Фіксуємо бізнес-метрики та структурований лог
+    expenses_created_counter.add(1, {"category_name": category.name})
+    expense_amount_histogram.record(float(new_record.amount), {"category_name": category.name})
+    logger.info(
+        "Created expense record id=%s for user_id=%s category=%s amount=%s",
+        new_record.id,
+        target_user_id,
+        category.name,
+        new_record.amount,
+    )
+
     return jsonify(record_schema.dump(new_record)), 201
 
 
