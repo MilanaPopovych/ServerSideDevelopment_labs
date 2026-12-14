@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, lab4 ]
+    branches: [ main, lab5 ]
   pull_request:
-    branches: [ main, lab4 ]
+    branches: [ main, lab5 ]
 
 jobs:
   lint-test-and-build:
@@ -37,21 +37,35 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install ruff pytest
+          if [ -f user_service/requirements.txt ]; then pip install -r user_service/requirements.txt; fi
+          if [ -f expense_service/requirements.txt ]; then pip install -r expense_service/requirements.txt; fi
 
       - name: Run Ruff linter
-        run: ruff check .
+        run: ruff check . --extend-exclude "*_pb2.py,*_pb2_grpc.py,*_pb2.pyi"
 
-      - name: Run database migrations
-        run: flask db upgrade
+      - name: Run database migrations (User & Expense services)
+        run: |
+          if [ -d user_service/migrations ]; then
+            (cd user_service && flask db upgrade)
+          fi
+          if [ -d expense_service/migrations ]; then
+            (cd expense_service && flask db upgrade)
+          fi
 
       - name: Run Pytest Suite
-        run: pytest --maxfail=1 --disable-warnings -v
+        run: |
+          if [ -d user_service/tests ]; then
+            (cd user_service && pytest --maxfail=1 --disable-warnings -v)
+          fi
+          if [ -d expense_service/tests ]; then
+            (cd expense_service && pytest --maxfail=1 --disable-warnings -v)
+          fi
 
       - name: Verify Docker Compose build
         run: |
