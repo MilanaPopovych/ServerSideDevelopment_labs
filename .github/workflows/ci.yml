@@ -55,7 +55,8 @@ jobs:
             (cd user_service && flask db upgrade)
           fi
           if [ -d expense_service/migrations ]; then
-            (cd expense_service && flask db upgrade)
+            PGPASSWORD=postgres psql -h localhost -U postgres -d test_db -c "CREATE DATABASE expense_test_db;" || true
+            (cd expense_service && DATABASE_URL="postgresql+psycopg2://postgres:postgres@localhost:5432/expense_test_db" flask db upgrade)
           fi
 
       - name: Verify Docker Compose build
