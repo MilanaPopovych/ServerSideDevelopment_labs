@@ -1,42 +1,54 @@
-# Технології розроблення серверних компонентів. Лабораторна робота №5
+# Технології розроблення серверних компонентів. Лабораторна робота №6
 
-**Тема:** Мікросервісна архітектура, міжсервісна взаємодія через gRPC (Protobuf) та впровадження JSON-RPC 2.0 API.
+**Тема:** Спостережуваність.
 
 ## Мета та завдання роботи
-**Мета:** декомпозувати монолітний застосунок на два незалежні мікросервіси з ізольованими БД, реалізувати захищену міжсервісну автентифікацію через gRPC з використанням перехоплювачів (`Interceptors`) та додати підтримку протоколу JSON-RPC 2.0. \ 
+**Мета:** Інтегрувати єдиний стек спостережуваності (Observability) за стандартом CNCF OpenTelemetry в обидва мікросервіси для наскрізного трасування запитів, збору технічних і бізнес-метрик та структурованого логування. <br>
 **Завдання:**
-- Розділити застосунок на `user_service` (`:5001`) та `expense_service` (`:5002`) з окремими базами PostgreSQL (`user_db`, `expense_db`).
-- Описати gRPC-контракт `AuthService` (`proto/auth.proto`) та реалізувати передачу і перевірку JWT через `AuthClientInterceptor` і `RBACServerInterceptor`.
-- Впровадити ендпоінт `POST /rpc` за стандартом JSON-RPC 2.0 (Single, Batch, Notifications, стандартні коди помилок).
-- Адаптувати Docker Compose, колекцію тестів Bruno та пайплайн GitHub Actions CI під мультисервісну структуру.
+- Інструментувати мікросервіси `user_service` та `expense_service` за допомогою OpenTelemetry Python SDK (Flask, SQLAlchemy, gRPC Client/Server) з передачею контексту W3C Trace Context (`traceparent`).
+- Реалізувати кастомні метрики (`Counter` та `Histogram`) для відстеження створених витрат, їхнього розподілу за сумами та затримок gRPC-викликів `ValidateUser`.
+- Налаштувати структуроване JSON-логування (`python-json-logger`) із автоматичною ін'єкцією `trace_id` та `span_id` поточного спану.
+- Розгорнути інфраструктуру моніторингу (`otel-collector`, `jaeger`, `prometheus`, `grafana`) у Docker Compose з автоматичним підключенням джерел даних та дашборду через Grafana Provisioning.
 
 ## Зміст 
-- [Архітектура та міжсервісна взаємодія](#архітектура-та-міжсервісна-взаємодія)
-- [Протоколи взаємодії та API](#протоколи-взаємодії-та-api)
+- [Архітектура та стек спостережуваності](#архітектура-та-стек-спостережуваності)
+- [Телеметрія, трейси та логи](#телеметрія-трейси-та-логи)
 - [Технології та структура репозиторію](#технології-та-структура-репозиторію)
 - [Запуск та перевірка](#запуск-та-перевірка)
+- [Результати верифікації](#результати-верифікації)
 
-## Архітектура та міжсервісна взаємодія
+## Архітектура та стек спостережуваності
 
-Система побудована за патерном **Database-per-Service** зі спільним `JWT_SECRET_KEY` для верифікації токенів:
+Система побудована за патерном **Database-per-Service** (`user_service` + `user_db` та `expense_service` + `expense_db`) і доповнена чотирма інфраструктурними контейнерами телеметрії:
 
-| Сервіс | Порти | База даних | Зона відповідальності та міжсервісна роль |
-|--------|-------|------------|-------------------------------------------|
-| **`user_service`** | HTTP `:5001`<br>gRPC `:50051` | `user_db` | Реєстрація (Argon2id), видача JWT, управління ролями (`user`, `auditor`, `admin`). Працює як **gRPC-сервер** (`AuthService.ValidateUser`) із перехоплювачем **`RBACServerInterceptor`** для валідації метаданих. |
-| **`expense_service`** | HTTP `:5002` | `expense_db` | Управління категоріями та витратами (REST + JSON-RPC 2.0). Замість SQL `ForeignKey` використовує **gRPC-клієнт** із перехоплювачем **`AuthClientInterceptor`** для перевірки `user_id` через `user_service`. |
+| Сервіс / Компонент | Порти | Зона відповідальності |
+|--------------------|-------|-----------------------|
+| **`user_service`** | HTTP `:5001`<br>gRPC `:50051` | Авторизація, управління ролями, **gRPC-сервер** `AuthService.ValidateUser`. Експортує трейси, метрики та JSON-логи в OpenTelemetry Collector. |
+| **`expense_service`** | HTTP `:5002` | Управління категоріями та витратами (REST + JSON-RPC 2.0), **gRPC-клієнт**. Передає `traceparent` у метаданих gRPC та фіксує бізнес-метрики витрат. |
+| **`otel-collector`** | OTLP gRPC `:4317`<br>OTLP HTTP `:4318`<br>Metrics `:8889` | Центральний вузол прийому телеметрії по OTLP: маршрутизує трейси у Jaeger, а метрики віддає у форматі Prometheus. |
+| **`jaeger`** | UI `:16686` | Зберігання та візуалізація розподілених трейсів із повним деревом викликів (`HTTP -> gRPC -> PostgreSQL`). |
+| **`prometheus`** | UI `:9090` | Періодичний збір (scrape) метрик з `otel-collector:8889` і збереження часових рядів (TSDB). |
+| **`grafana`** | UI `:3000` | Візуалізація системних і бізнес-метрик на автоматично розгорнутому дашборді *Expense and User Microservices Observability* (`admin` / `admin`). |
 
-## Протоколи взаємодії та API
+## Телеметрія, трейси та логи
 
-### gRPC (`AuthService` у `proto/auth.proto`)
-- **RPC-метод:** `ValidateUser(ValidateUserRequest) returns (ValidateUserResponse)` — перевіряє існування користувача за `user_id` та його активний статус.
-- **Безпека каналу:** `AuthClientInterceptor` додає `authorization: Bearer <token>` у `gRPC Metadata`, а `RBACServerInterceptor` перевіряє підпис JWT та роль викликаючого сервісу/користувача.
+### Розподілене трасування (Distributed Tracing)
+- В обох сервісах ініціалізовано `TracerProvider` із відправкою спанів по `OTLPSpanExporter` (`http://otel-collector:4317`).
+- Автоінструментатори (`FlaskInstrumentor`, `SQLAlchemyInstrumentor`, `GrpcInstrumentorClient`, `GrpcInstrumentorServer`) автоматично формують ієрархію спанів та прокидають заголовки W3C Trace Context через `gRPC Metadata` навіть за наявності кастомних перехоплювачів (`AuthClientInterceptor`, `RBACServerInterceptor`).
 
-### REST API (основні групи маршрутів)
-- **`user_service` (`:5001`):** `POST /register`, `POST /login`, `GET /users` (`auditor`, `admin`), `GET /user/<id>`, `PATCH /user/<id>/role` (`admin`), `DELETE /user/<id>` (`admin`), `/healthz/*`.
-- **`expense_service` (`:5002`):** CRUD для `/category`, `/category/global` (`admin`), `/record` (з фільтрацією `?user_id=&category_id=` та RBAC-обмеженнями), `/healthz/*`.
+### Кастомні метрики (Prometheus / OpenTelemetry Metrics)
+У модулі `expense_service/app/metrics.py` реалізовано 4 прикладні та технічні метрики:
 
-### JSON-RPC 2.0 (`POST http://localhost:5002/rpc`)
-Єдиний ендпоінт підтримує одиночні запити, **Batch-масиви**, нотифікації (запити без `id`) та коректну обробку помилок (`-32700` Parse error, `-32600` Invalid Request, `-32601` Method not found, `-32602` Invalid params).
+| Назва метрики | Тип | Мітки (Labels) | Опис |
+|---------------|-----|----------------|------|
+| `expenses_created_total` | `Counter` | `category_name` | Загальна кількість створених записів витрат за категоріями. |
+| `expense_amount_distribution` | `Histogram` | `category_name` | Розподіл сум створених витрат у гривнях (`UAH`) для обчислення перцентилів (`p50`, `p95`). |
+| `grpc_auth_checks_total` | `Counter` | `status` | Кількість міжсервісних перевірок користувачів через `ValidateUser` (`success` / `error_*`). |
+| `grpc_auth_duration_seconds` | `Histogram` | `status` | Час виконання gRPC-виклику `ValidateUser` у секундах. |
+
+### Кореляційне JSON-логування
+- Через `LoggingInstrumentor` та `python-json-logger` усі логи мікросервісів форматуються у JSON із полями `timestamp`, `level`, `service`, `name`, `message`, `trace_id` та `span_id`.
+- За значенням `trace_id` у логах можна миттєво знайти відповідний наскрізний запит у Jaeger UI та відстежити його проходження крізь обидва мікросервіси.
 
 | Метод RPC | Обов'язкові / опціональні параметри | Доступ та опис |
 |-----------|-------------------------------------|----------------|
@@ -47,31 +59,43 @@
 | `delete_record` | `record_id` | `user` (лише свою), `admin` (будь-яку) |
 
 ## Технології та структура репозиторію
-- **Стек:** Python 3.12, Flask 3.1, gRPC (`grpcio`, `protobuf`), JSON-RPC 2.0, `Flask-JWT-Extended`, `argon2-cffi`, SQLAlchemy 2.0, Flask-Migrate, PostgreSQL 16, Docker Compose, Ruff, GitHub Actions.
+- **Стек:** Python 3.12, Flask 3.1, gRPC (`grpcio`, `protobuf`), JSON-RPC 2.0, SQLAlchemy 2.0, PostgreSQL 16, OpenTelemetry SDK (`api`, `sdk`, `exporter-otlp`, `instrumentation-*`), `python-json-logger`, OpenTelemetry Collector, Jaeger, Prometheus, Grafana, Docker Compose.
 
 ### Структура репозиторію
-- `.github/workflows/ci.yml` - Ruff лінтинг, міграції обох БД, docker compose build
-- `bruno_collection/` - REST-запити (:5001/:5002) та колекція RPC (Single, Batch, Error)
-- `proto/auth.proto` - Protobuf-контракт AuthService
-- `user_service/` - HTTP (:5001) + gRPC (:50051) сервіс користувачів та RBACServerInterceptor
-- `expense_service/` - HTTP (:5002) сервіс витрат, AuthClientInterceptor та POST /rpc 
+* Директорія `monitoring/`: 
+    - `otel-collector-config.yaml` - конфігурація пайплайнів `traces` та `metrics` в OpenTelemetry Collector
+    - `prometheus.yml` - налаштування збору метрик із `otel-collector:8889`
+    - `grafana/provisioning/` - автоконфігурація джерела даних Prometheus та провайдера дашбордів
+    - `grafana/dashboards/expense_dashboard.json` - експортований JSON-дашборд для Grafana Provisioning
+- `user_service/app/telemetry.py`, `expense_service/app/telemetry.py` -  ініціалізація OpenTelemetry SDK та JSON-форматера логів
+- `expense_service/app/metrics.py` - опис кастомних бізнес- і gRPC-метрик
+- `bruno_collection/` - колекція запитів для генерації трафіку та перевірки API
 
 ## Запуск та перевірка
 
-### Клонування та запуск контейнерів
+### Клонування та запуск усього стеку
 ```bash
 git clone https://github.com/MilanaPopovych/ServerSideDevelopment_labs.git
 cd ServerSideDevelopment_labs
-git checkout lab5
+git checkout lab6
 cp .env.example .env
 docker compose up --build -d
 ```
 
-### Застосування міграцій для ізольованих БД
-```bash
-docker compose exec user_service flask db upgrade
-docker compose exec expense_service flask db upgrade
-```
+## Результати верифікації
 
-### Тестування у Bruno
-Відкрийте `bruno_collection` у середовищі Local, виконайте `Login` для автоматичного збереження JWT, після чого перевірте створення витрат (Records) та пакетні запити (`RPC -> Batch Request`).
+1. Наскрізне трасування запиту `POST /record` у Jaeger UI
+
+<img src="" width="600">
+
+2. Кореляційні JSON-логи мікросервісів із однаковим trace_id
+
+<img src="" width="600">
+
+3. Дашборд метрик у Grafana UI (Provisioned)
+
+<img src="" width="600">
+
+4. Стан збору метрик (Targets) у Prometheus UI
+
+<img src="" width="600">

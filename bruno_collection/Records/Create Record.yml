@@ -11,8 +11,8 @@ http:
     data: |-
       {
         "user_id": "1",
-        "category_id": "1",
-        "amount": 250.50
+        "category_id": "2",
+        "amount": 450.50
       }
   auth: inherit
 
