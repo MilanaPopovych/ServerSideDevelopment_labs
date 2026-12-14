@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, lab5 ]
+    branches: [ main, lab6 ]
   pull_request:
-    branches: [ main, lab5 ]
+    branches: [ main, lab6 ]
 
 jobs:
   lint-and-build:
@@ -29,6 +29,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_db
       JWT_SECRET_KEY: test-ci-secret-key
       FLASK_APP: app
+      OTEL_SDK_DISABLED: "true"
 
     steps:
       - name: Checkout repository
@@ -59,7 +60,20 @@ jobs:
             (cd expense_service && DATABASE_URL="postgresql+psycopg2://postgres:postgres@localhost:5432/expense_test_db" flask db upgrade)
           fi
 
-      - name: Verify Docker Compose build
+      - name: Validate and build Docker Compose stack
         run: |
-          touch .env
+          if [ -f .env.example ]; then cp .env.example .env; else touch .env; fi
+          docker compose config -q
           docker compose build
+
+      - name: Smoke test Observability & Microservices stack
+        run: |
+          docker compose up -d
+          sleep 15
+          docker compose ps
+          curl -f http://localhost:5001/healthz/live
+          curl -f http://localhost:5002/healthz/live
+          curl -f http://localhost:16686
+          curl -f http://localhost:9090/-/ready
+          curl -f http://localhost:3000/api/health
+          docker compose down -v
