@@ -1,3 +1,4 @@
+import logging
 import os
 from concurrent import futures
 
@@ -11,6 +12,8 @@ from app.models import UserModel
 
 from . import auth_pb2, auth_pb2_grpc
 
+logger = logging.getLogger(__name__)
+
 
 class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
     def __init__(self, flask_app):
@@ -22,6 +25,7 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
         auth_header = raw_auth.decode("utf-8") if isinstance(raw_auth, bytes) else raw_auth
 
         if not auth_header.startswith("Bearer "):
+            logger.warning("gRPC ValidateUser failed: missing or invalid Bearer token")
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing or invalid Bearer token")
             return auth_pb2.ValidateUserResponse()
 
@@ -32,6 +36,7 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
             token_user_id = int(decoded["sub"])
             token_roles = decoded.get("roles", [])
         except (PyJWTError, KeyError, ValueError):
+            logger.warning("gRPC ValidateUser failed: invalid or expired JWT token")
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "Invalid or expired JWT token")
             return auth_pb2.ValidateUserResponse()
 
@@ -40,6 +45,7 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
         with self.flask_app.app_context():
             user = db.session.get(UserModel, target_user_id)
             if not user:
+                logger.info("gRPC ValidateUser: user_id=%s not found", target_user_id)
                 return auth_pb2.ValidateUserResponse(
                     is_valid=True,
                     exists=False,
@@ -47,6 +53,7 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
                     roles=[],
                 )
 
+            logger.info("gRPC ValidateUser succeeded for user_id=%s", user.id)
             return auth_pb2.ValidateUserResponse(
                 is_valid=True,
                 exists=True,
@@ -70,5 +77,5 @@ def start_grpc_server(flask_app):
     auth_pb2_grpc.add_AuthServiceServicer_to_server(AuthServicer(flask_app), server)
     server.add_insecure_port(f"[::]:{port}")
     server.start()
-    print(f"[gRPC] User Service gRPC server started on port {port}", flush=True)
+    logger.info("User Service gRPC server started on port %s", port)
     return server
