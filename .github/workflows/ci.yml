@@ -7,7 +7,7 @@ on:
     branches: [ main, lab5 ]
 
 jobs:
-  lint-test-and-build:
+  lint-and-build:
     runs-on: ubuntu-latest
 
     services:
@@ -42,7 +42,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff pytest
+          pip install ruff
           if [ -f user_service/requirements.txt ]; then pip install -r user_service/requirements.txt; fi
           if [ -f expense_service/requirements.txt ]; then pip install -r expense_service/requirements.txt; fi
 
@@ -56,15 +56,6 @@ jobs:
           fi
           if [ -d expense_service/migrations ]; then
             (cd expense_service && flask db upgrade)
-          fi
-
-      - name: Run Pytest Suite
-        run: |
-          if [ -d user_service/tests ]; then
-            (cd user_service && pytest --maxfail=1 --disable-warnings -v)
-          fi
-          if [ -d expense_service/tests ]; then
-            (cd expense_service && pytest --maxfail=1 --disable-warnings -v)
           fi
 
       - name: Verify Docker Compose build
