@@ -1,32 +1,75 @@
 services:
-  web:
-    build: .
+  user_service:
+    build: ./user_service
     ports:
-      - "5000:5000"
-    env_file:
-      - .env
+      - "5001:5000"    # REST API для Users (/register, /login, /users)
+      - "50051:50051"  # gRPC Server
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@user_db:5432/user_db
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-super-secret-jwt-key}
+      - GRPC_PORT=50051
     volumes:
-      - .:/app
+      - ./user_service:/app
+      - ./proto:/app/proto
     depends_on:
-      db:
+      user_db:
         condition: service_healthy
+    command: >
+      sh -c "flask db upgrade && python run.py"
+
+  user_db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=user_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - user_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d user_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  expense_service:
+    build: ./expense_service
+    ports:
+      - "5002:5000"    # REST API (/category, /record) + JSON-RPC (/rpc)
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@expense_db:5432/expense_db
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-super-secret-jwt-key}
+      - USER_SERVICE_GRPC_HOST=user_service:50051
+    volumes:
+      - ./expense_service:/app
+      - ./proto:/app/proto
+    depends_on:
+      expense_db:
+        condition: service_healthy
+      user_service:
+        condition: service_started
     command: >
       sh -c "flask db upgrade && flask run --host=0.0.0.0 --port=5000"
 
-  db:
+  expense_db:
     image: postgres:16-alpine
     restart: always
-    env_file:
-      - .env
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=expense_db
     ports:
-      - "5432:5432"
+      - "5434:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - expense_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d expense_db"]
       interval: 5s
       timeout: 5s
       retries: 5
 
 volumes:
-  postgres_data:
+  user_postgres_data:
+  expense_postgres_data:
