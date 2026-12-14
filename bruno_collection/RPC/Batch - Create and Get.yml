@@ -1,0 +1,41 @@
+info:
+  name: Batch - Create and Get
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{expenseBaseUrl}}/rpc"
+  body:
+    type: json
+    data: |-
+      [
+        {
+          "jsonrpc": "2.0",
+          "method": "create_category",
+          "params": { "name": "Спорт" },
+          "id": 1
+        },
+        {
+          "jsonrpc": "2.0",
+          "method": "create_record",
+          "params": { "category_id": 1, "amount": 300 },
+          "id": 2
+        },
+        {
+          "jsonrpc": "2.0",
+          "method": "get_records",
+          "params": {},
+          "id": 3
+        }
+      ]
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

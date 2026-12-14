@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/record"
+  url: "{{expenseBaseUrl}}/record"
   auth: inherit
 
 settings:

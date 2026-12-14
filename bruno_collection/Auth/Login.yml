@@ -5,14 +5,22 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/login"
+  url: "{{userBaseUrl}}/login"
   body:
     type: json
     data: |-
       {
         "name": "milana",
-        "password": "strongpassword"
+        "password": "Password123!"
       }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getStatus() === 200) {
+          bru.setEnvVar("token", res.getBody().access_token);
+        }
 
 settings:
   encodeUrl: true

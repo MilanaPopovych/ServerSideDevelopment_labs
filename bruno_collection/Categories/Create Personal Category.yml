@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/category"
+  url: "{{expenseBaseUrl}}/category"
   body:
     type: json
     data: |-

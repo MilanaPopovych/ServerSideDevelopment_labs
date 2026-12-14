@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/record?user_id=1"
+  url: "{{expenseBaseUrl}}/record?user_id=1"
   params:
     - name: user_id
       value: "1"

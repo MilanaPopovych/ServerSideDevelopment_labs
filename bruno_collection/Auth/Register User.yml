@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/register"
+  url: "{{userBaseUrl}}/register"
   body:
     type: json
     data: |-

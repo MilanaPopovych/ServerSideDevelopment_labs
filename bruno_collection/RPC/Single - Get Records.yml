@@ -1,0 +1,27 @@
+info:
+  name: Single - Get Records
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{expenseBaseUrl}}/rpc"
+  body:
+    type: json
+    data: |-
+      {
+        "jsonrpc": "2.0",
+        "method": "get_records",
+        "params": {},
+        "id": 1
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

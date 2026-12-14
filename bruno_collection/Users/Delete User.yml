@@ -5,7 +5,7 @@ info:
 
 http:
   method: DELETE
-  url: "{{baseUrl}}/user/{{userId}}"
+  url: "{{userBaseUrl}}/user/2"
   auth: inherit
 
 settings:

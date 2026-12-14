@@ -1,7 +1,9 @@
 name: Local
 variables:
-  - name: baseUrl
-    value: http://localhost:5000
+  - name: userBaseUrl
+    value: http://localhost:5001
+  - name: expenseBaseUrl
+    value: http://localhost:5002
   - name: userId
     value:
       type: number

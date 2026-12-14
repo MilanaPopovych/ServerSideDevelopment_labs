@@ -5,7 +5,7 @@ info:
 
 http:
   method: DELETE
-  url: "{{baseUrl}}/category/{{categoryId}}"
+  url: "{{expenseBaseUrl}}/category/{{categoryId}}"
   auth: inherit
 
 settings:

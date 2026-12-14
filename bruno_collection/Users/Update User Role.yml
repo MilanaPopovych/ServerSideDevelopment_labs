@@ -5,7 +5,7 @@ info:
 
 http:
   method: PATCH
-  url: "{{baseUrl}}/user/2/role"
+  url: "{{userBaseUrl}}/user/2/role"
   body:
     type: json
     data: |-
