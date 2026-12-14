@@ -84,18 +84,20 @@ docker compose up --build -d
 
 ## Результати верифікації
 
-1. Наскрізне трасування запиту `POST /record` у Jaeger UI
+1. Наскрізне трасування запиту `POST /record` у Jaeger UI:
 
-<img src="" width="600">
+<img width="900" height=auto alt="jaeger_post_record" src="https://github.com/user-attachments/assets/84046b88-60c6-42fa-b167-54c10ec3810d" />
 
-2. Кореляційні JSON-логи мікросервісів із однаковим trace_id
+2. Кореляційні JSON-логи мікросервісів із однаковим trace_id: 
 
-<img src="" width="600">
+<img width="750" height=auto alt="corellational_logs" src="https://github.com/user-attachments/assets/8866d9ab-e1cc-41fa-8fb2-deb8c212c8f3" />
 
 3. Дашборд метрик у Grafana UI (Provisioned)
 
-<img src="" width="600">
+<img width="800" height=auto alt="grafana_dashboard" src="https://github.com/user-attachments/assets/d4b8c2af-63ff-4a80-8909-7211f15b4571" />
+
+<img width="800" height=auto alt="grafana_provisioned_dashboard" src="https://github.com/user-attachments/assets/dbd6c217-5671-4205-81c0-d2f8b1ccaf70" />
 
 4. Стан збору метрик (Targets) у Prometheus UI
 
-<img src="" width="600">
+<img width="750" height=auto alt="prometheus_otel_collector_up" src="https://github.com/user-attachments/assets/9462e73a-2555-4b32-bfe4-35c40085cdcc" />
