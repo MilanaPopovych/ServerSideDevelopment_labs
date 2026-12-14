@@ -1,98 +1,77 @@
-# Технології розроблення серверних компонентів. Лабораторна робота №4
+# Технології розроблення серверних компонентів. Лабораторна робота №5
 
-Тема: "Аутентифікація (JWT), рольова модель контролю доступу (RBAC) та автоматизоване тестування у CI"
+**Тема:** Мікросервісна архітектура, міжсервісна взаємодія через gRPC (Protobuf) та впровадження JSON-RPC 2.0 API.
 
 ## Мета та завдання роботи
-**Мета**: інтегрувати безсесійну аутентифікацію на основі JSON Web Tokens (JWT), реалізувати захист паролів за криптографічним стандартом Argon2, впровадити рольову модель контролю доступу (RBAC) та покрити безпековий функціонал автотестами із запуском у GitHub Actions CI. \
-**Завдання**: \
-    - Реалізувати публічні ендпоінти реєстрації (`POST /register`) та входу (`POST /login`) із хешуванням паролів за стандартом Argon2id і видачею Access JWT із ролями в JWT Claims. \
-    - Розмежувати права доступу між ролями `user`, `auditor` та `admin` згідно з матрицею доступів, повертаючи `401 Unauthorized`, `403 Forbidden` або `404 Not Found` при порушенні прав. \
-    - Написати модульні й end-to-end автотести на `pytest` (включно з `freeze_time` та перевіркою RBAC) і налаштувати їх автоматичний прогін у GitHub Actions CI разом із сервісом PostgreSQL.
+**Мета:** декомпозувати монолітний застосунок на два незалежні мікросервіси з ізольованими БД, реалізувати захищену міжсервісну автентифікацію через gRPC з використанням перехоплювачів (`Interceptors`) та додати підтримку протоколу JSON-RPC 2.0. \ 
+**Завдання:**
+- Розділити застосунок на `user_service` (`:5001`) та `expense_service` (`:5002`) з окремими базами PostgreSQL (`user_db`, `expense_db`).
+- Описати gRPC-контракт `AuthService` (`proto/auth.proto`) та реалізувати передачу і перевірку JWT через `AuthClientInterceptor` і `RBACServerInterceptor`.
+- Впровадити ендпоінт `POST /rpc` за стандартом JSON-RPC 2.0 (Single, Batch, Notifications, стандартні коди помилок).
+- Адаптувати Docker Compose, колекцію тестів Bruno та пайплайн GitHub Actions CI під мультисервісну структуру.
 
-## Зміст
-- [Рольова модель та матриця доступів (RBAC)](#рольова-модель-та-матриця-доступів-rbac)
-- [Технології та структура проєкту](#технології-та-структура-проєкту)
-- [Основні ендпоінти API](#основні-ендпоінти-api)
-- [Запуск та тестування проєкту](#запуск-та-тестування-проєкту)
+## Зміст 
+- [Архітектура та міжсервісна взаємодія](#архітектура-та-міжсервісна-взаємодія)
+- [Протоколи взаємодії та API](#протоколи-взаємодії-та-api)
+- [Технології та структура репозиторію](#технології-та-структура-репозиторію)
+- [Запуск та перевірка](#запуск-та-перевірка)
 
-## Рольова модель та матриця доступів (RBAC)
+## Архітектура та міжсервісна взаємодія
 
-У системі реалізовано три рівні доступу:
-- **`user` (Звичайний користувач)**: присвоюється автоматично при реєстрації (`POST /register`). Має доступ лише до власного профілю, персональних категорій і записів витрат (при спробі звернутися до чужих даних повертається `404 Not Found`, при спробі викликати адміністративні маршрути - `403 Forbidden`).
-- **`auditor` (Аудитор/Менеджер)**: режим "Тільки для читання" (`Read-Only`). Може переглядати список усіх користувачів та фільтрувати витрати за будь-яким користувачем, але отримує `403 Forbidden` при спробах створення, модифікації чи видалення даних.
-- **`admin` (Адміністратор)**: повний доступ (`Full Access`). Може створювати та видаляти глобальні категорії, керувати ролями користувачів, а також переглядати й видаляти будь-які облікові записи та витрати.
+Система побудована за патерном **Database-per-Service** зі спільним `JWT_SECRET_KEY` для верифікації токенів:
 
-### Матриця прав доступу
+| Сервіс | Порти | База даних | Зона відповідальності та міжсервісна роль |
+|--------|-------|------------|-------------------------------------------|
+| **`user_service`** | HTTP `:5001`<br>gRPC `:50051` | `user_db` | Реєстрація (Argon2id), видача JWT, управління ролями (`user`, `auditor`, `admin`). Працює як **gRPC-сервер** (`AuthService.ValidateUser`) із перехоплювачем **`RBACServerInterceptor`** для валідації метаданих. |
+| **`expense_service`** | HTTP `:5002` | `expense_db` | Управління категоріями та витратами (REST + JSON-RPC 2.0). Замість SQL `ForeignKey` використовує **gRPC-клієнт** із перехоплювачем **`AuthClientInterceptor`** для перевірки `user_id` через `user_service`. |
 
-| Ресурс / Дія | Ендпоінт | `user` | `auditor` | `admin` |
-|--------------|----------|--------|-----------|---------|
-| Реєстрація та логін | `POST /register`, `POST /login` | Публічний | Публічний | Публічний |
-| Системний стан | `GET /healthz/live`, `GET /healthz/ready` | Публічний | Публічний | Публічний |
-| Перегляд профілю | `GET /user/<user_id>` | Тільки свій (`404` на чужий) | Будь-який | Будь-який |
-| Список користувачів | `GET /users` | `403 Forbidden` | Тільки читання | Повний доступ |
-| Зміна ролі / видалення | `PATCH /user/<id>/role`, `DELETE /user/<id>` | `403 Forbidden` | `403 Forbidden` | Повний доступ |
-| Створення витрати | `POST /record` | Тільки свої витрати | `403 Forbidden` | Повний доступ |
-| Перегляд витрати | `GET /record/<id>` | Тільки своя (`404` на чужу) | Будь-яка | Будь-яка |
-| Видалення витрати | `DELETE /record/<id>` | Тільки своя (`404` на чужу) | `403 Forbidden` | Повний доступ |
-| Фільтрація витрат | `GET /record?user_id=X&category_id=Y` | Тільки за своїм `user_id` | За всіма користувачами | За всіма користувачами |
-| Глобальні категорії | `POST /category/global`, `DELETE /category/<id>` | Тільки перегляд (`403` на зміну) | Тільки перегляд (`403` на зміну) | Створення / Видалення |
-| Персональні категорії | `POST /category`, `DELETE /category/<id>` | Свої категорії | Тільки перегляд (`403` на зміну) | Повний доступ |
+## Протоколи взаємодії та API
 
-## Технології та структура проєкту
-- **Backend**: Python 3.11, Flask 3.1 (Application Factory)
-- **Аутентифікація та криптографія**: `Flask-JWT-Extended`, `argon2-cffi` (Argon2id)
-- **ORM та міграції**: SQLAlchemy 2.0, Alembic
-- **База даних**: PostgreSQL 16
-- **Валідація**: Marshmallow 4
-- **Тестування та CI**: `pytest`, `pytest-freezegun`, `Ruff`, Docker Compose, Bruno API Client, GitHub Actions
+### gRPC (`AuthService` у `proto/auth.proto`)
+- **RPC-метод:** `ValidateUser(ValidateUserRequest) returns (ValidateUserResponse)` — перевіряє існування користувача за `user_id` та його активний статус.
+- **Безпека каналу:** `AuthClientInterceptor` додає `authorization: Bearer <token>` у `gRPC Metadata`, а `RBACServerInterceptor` перевіряє підпис JWT та роль викликаючого сервісу/користувача.
 
-### Структура проєкту
+### REST API (основні групи маршрутів)
+- **`user_service` (`:5001`):** `POST /register`, `POST /login`, `GET /users` (`auditor`, `admin`), `GET /user/<id>`, `PATCH /user/<id>/role` (`admin`), `DELETE /user/<id>` (`admin`), `/healthz/*`.
+- **`expense_service` (`:5002`):** CRUD для `/category`, `/category/global` (`admin`), `/record` (з фільтрацією `?user_id=&category_id=` та RBAC-обмеженнями), `/healthz/*`.
 
-* Коренева папка:
-    - `.github/workflows/ci.yml` - CI-пайплайн (Ruff лінтинг, міграції, прогін `pytest` із сервісом PostgreSQL, перевірка збірки Docker)
-    - `bruno_collection/` - оновлена колекція HTTP-запитів Bruno (`Expense Tracker API`) із Bearer-аутентифікацією
-    - `migrations/` - версіоновані міграції схеми бази даних (включно з додаванням полів `password_hash` та `role` у таблицю `users`)
-    - `tests/` - модульні та end-to-end тести (`conftest.py`, `test_auth.py`)
-    - `pytest.ini` - конфігурація шляхів та параметрів запуску Pytest
-    - `.env.example` - шаблон змінних середовища (включно з `JWT_SECRET_KEY`)
-    - `docker-compose.yaml` - оркестрація сервісів `web` та `db` (PostgreSQL 16)
-    - `Dockerfile` - збірка образу Flask-застосунку
-    - `requirements.txt` - залежності Python
-* `app/`:
-    - `__init__.py` - Application Factory, конфігурація `JWT_SECRET_KEY` та JSON-обробники помилок JWT (`401`)
-    - `auth.py` - хешування та верифікація паролів через Argon2, декоратор `@roles_required` та витяг поточного користувача з JWT
-    - `extensions.py` - ініціалізація `db` (SQLAlchemy), `migrate` (Flask-Migrate) та `jwt` (JWTManager)
-    - `models.py` - ORM-моделі (`UserModel` із полями `password_hash` та `role`, `CategoryModel`, `RecordModel`)
-    - `schemas.py` - схеми серіалізації та валідації Marshmallow (`UserSchema`, `LoginSchema`, `UserRoleUpdateSchema` тощо)
-    - `views.py` - публічні та захищені ендпоінти REST API з перевіркою ролей і прав власності
+### JSON-RPC 2.0 (`POST http://localhost:5002/rpc`)
+Єдиний ендпоінт підтримує одиночні запити, **Batch-масиви**, нотифікації (запити без `id`) та коректну обробку помилок (`-32700` Parse error, `-32600` Invalid Request, `-32601` Method not found, `-32602` Invalid params).
 
-## Основні ендпоінти API
+| Метод RPC | Обов'язкові / опціональні параметри | Доступ та опис |
+|-----------|-------------------------------------|----------------|
+| `get_categories` | `user_id` *(опц.)* | Авторизований користувач — список доступних категорій |
+| `create_category` | `name`, `is_global` *(опц.)* | `user` (персональна) / `admin` (глобальна та персональна) |
+| `get_records` | `user_id`, `category_id` *(опц.)* | Фільтрація витрат з урахуванням ролі (`user` бачить лише свої) |
+| `create_record` | `category_id`, `amount`, `user_id` *(опц.)* | `user`, `admin` — створення витрати із gRPC-валідацією `user_id` |
+| `delete_record` | `record_id` | `user` (лише свою), `admin` (будь-яку) |
 
-| Метод | Ендпоінт | Доступ | Опис |
-|-------|----------|--------|------|
-| `GET` | `/healthz/live` | Публічний | Liveness-перевірка стану сервісу та поточного часу UTC |
-| `GET` | `/healthz/ready` | Публічний | Перевірка доступності сервера та підключення до PostgreSQL |
-| `POST` | `/register` | Публічний | Реєстрація користувача з хешуванням пароля (Argon2id) та роллю `user` |
-| `POST` | `/login` | Публічний | Перевірка облікових даних та генерація Access JWT із клаймом `roles` |
-| `GET` | `/users` | `auditor`, `admin` | Отримання списку всіх користувачів |
-| `GET` | `/user/<user_id>` | Авторизований | Отримання профілю (для `user` - лише власного) |
-| `PATCH` | `/user/<user_id>/role` | `admin` | Зміна ролі користувача (`user`, `auditor`, `admin`) |
-| `DELETE` | `/user/<user_id>` | `admin` | Видалення користувача (з каскадним видаленням даних) |
-| `POST` | `/category/global` | `admin` | Створення глобальної категорії (`user_id = null`) |
-| `POST` | `/category` | `user`, `admin` | Створення персональної категорії для користувача |
-| `GET` | `/category` | Авторизований | Отримання доступних категорій (з опціональним фільтром `?user_id=<id>`) |
-| `DELETE` | `/category/<category_id>` | `user`, `admin` | Видалення персональної (власник/адмін) або глобальної (`admin`) категорії |
-| `POST` | `/record` | `user`, `admin` | Створення запису витрат із перевіркою прав доступу до категорії та власника |
-| `GET` | `/record` | Авторизований | Фільтрація витрат (`?user_id=<id>&category_id=<id>`) з урахуванням ролі |
-| `GET` | `/record/<record_id>` | Авторизований | Отримання запису витрат за ID |
-| `DELETE` | `/record/<record_id>` | `user`, `admin` | Видалення запису витрат за ID |
+## Технології та структура репозиторію
+- **Стек:** Python 3.12, Flask 3.1, gRPC (`grpcio`, `protobuf`), JSON-RPC 2.0, `Flask-JWT-Extended`, `argon2-cffi`, SQLAlchemy 2.0, Flask-Migrate, PostgreSQL 16, Docker Compose, Ruff, GitHub Actions.
 
-## Запуск та тестування проєкту
+### Структура репозиторію
+- `.github/workflows/ci.yml` - Ruff лінтинг, міграції обох БД, docker compose build
+- `bruno_collection/` - REST-запити (:5001/:5002) та колекція RPC (Single, Batch, Error)
+- `proto/auth.proto` - Protobuf-контракт AuthService
+- `user_service/` - HTTP (:5001) + gRPC (:50051) сервіс користувачів та RBACServerInterceptor
+- `expense_service/` - HTTP (:5002) сервіс витрат, AuthClientInterceptor та POST /rpc 
 
-### Запуск у Docker Compose
-1. Клонуйте репозиторій та перейдіть до гілки `lab4`:
+## Запуск та перевірка
 
+### Клонування та запуск контейнерів
 ```bash
 git clone https://github.com/MilanaPopovych/ServerSideDevelopment_labs.git
 cd ServerSideDevelopment_labs
-git checkout lab4
+git checkout lab5
+cp .env.example .env
+docker compose up --build -d
+```
+
+### Застосування міграцій для ізольованих БД
+```bash
+docker compose exec user_service flask db upgrade
+docker compose exec expense_service flask db upgrade
+```
+
+### Тестування у Bruno
+Відкрийте `bruno_collection` у середовищі Local, виконайте `Login` для автоматичного збереження JWT, після чого перевірте створення витрат (Records) та пакетні запити (`RPC -> Batch Request`).
